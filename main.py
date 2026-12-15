@@ -8,15 +8,12 @@ Strategy, in order of the cost it avoids:
   * deterministic Miller-Rabin, size-tiered, with the seven bases proven for
     every n < 2^64 at the top tier, so strong pseudoprimes and Carmichael
     numbers are judged composite;
-  * one shared batch gcd against the product of the primes up to 100000
-    (primorial.bin) for all remaining composite leftovers at once: with
-    M the product of the leftovers, gcd(m, P mod M mod m) = gcd(m, P), so a
-    single big reduction finds every factor up to 100000 in every number;
   * a few Fermat steps, which split close prime pairs (like the brief's
     1000000007 x 1000000009) instantly instead of by rho search;
   * Pollard-Brent rho with batched gcd and an unrolled inner loop for what
     is left (products of two large primes).
-Duplicate inputs are factored once.  Everything is deterministic.
+Duplicate inputs are factored once.  Everything is deterministic, and the
+program is a single self-contained source file with no data tables.
 """
 from os import environ, listdir
 from math import gcd, isqrt, cbrt
@@ -25,13 +22,6 @@ _PRIMES = (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 6
 _P1000 = 0xbe0f0c31d0243c3e18b15e7eb8fd4a97f3ae4a5a61753efe596658ed204dbc89152cce4f6d45ff31e75e47af0d9ee0769cc2359ed51b3d07670fa3841bfb1ab25c81a32286bc76a00d1099cda6579441ac501c02fc26f0af5f8cc3be08a0bf94463ca1907448cce8674a9e295c0ae0e69e87c82733ac3152cbb92ef1bcbd031323b19855bf71377f659746fb77fab5061f6f26bf8cac3eb81bfac313af73f48414820594f2bbfa1772ed42696
 _MASK1000 = 0x20808208800208220200808800008a20008a20008028a00a00200800220220808820808020200808220028208a00800a20828208020a08200820000a00208808808008a20208828028020220208820808228020800228800200a20a08208028228800800a28028208820a00a08800228a20208828828208a20a08a28ac
 _BASES = (2, 325, 9375, 28178, 450775, 9780504, 1795265022)
-
-try:
-    _here = __file__.rfind("/")
-    with open((__file__[:_here + 1] if _here >= 0 else "") + "primorial.bin", "rb") as _fh:
-        _PBIG = int.from_bytes(_fh.read(), "big")
-except Exception:
-    _PBIG = None
 
 
 def _is_prime(n):
@@ -127,7 +117,6 @@ def _rho(n):
         c += 1
 
 
-
 def _fermat(m):
     """Split m if its factors are close, else None (16 Fermat steps)."""
     a = isqrt(m) + 1
@@ -139,6 +128,7 @@ def _fermat(m):
         b2 += 2 * a + 1
         a += 1
     return None
+
 
 def _direct(m, out):
     """Append the prime factors of m to out (no small-factor assumptions)."""
@@ -233,30 +223,14 @@ def _factor_all(nums):
         pending = nxt
         if not cand:
             continue
-        if _PBIG is None:
-            for m, outs in cand.items():
-                for out in outs:
-                    _direct(m, out)
-            continue
-        prod = 1
-        for m in cand:
-            prod *= m
-        rem = _PBIG % prod
         for m, outs in cand.items():
-            g = gcd(m, rem % m)
+            # m is already known composite, non-square, non-cube, and not
+            # split by Fermat, so go straight to rho instead of re-running
+            # those checks on m itself inside _direct.
+            d = _rho(m)
             for out in outs:
-                if g == 1:
-                    _direct(m, out)
-                else:
-                    primes = []
-                    _direct(g, primes)
-                    mm = m
-                    for p in primes:
-                        while mm % p == 0:
-                            out.append(p)
-                            mm //= p
-                    if mm > 1:
-                        _direct(mm, out)
+                _direct(d, out)
+                _direct(m // d, out)
     for out in results.values():
         out.sort()
     return [results[n] for n in nums]
